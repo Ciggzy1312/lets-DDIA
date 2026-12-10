@@ -1,3 +1,3 @@
 module github.com/ciggzy1312/lets-DDIA
 
-go 1.21.3
+go 1.27.3
