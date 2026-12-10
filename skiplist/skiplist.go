@@ -1,6 +1,9 @@
 package skiplist
 
-import "math/rand/v2"
+import (
+	"iter"
+	"math/rand/v2"
+)
 
 const (
 	MaxLevel = 32   // max level cap of 32,  covers 2^64 elements
@@ -83,4 +86,143 @@ func (sl *SkipList[K]) Find(key K) *Node[K] {
 	}
 
 	return n
+}
+
+func (sl *SkipList[K]) Insert(key K) bool {
+	// update[i] = the last node at level i whose key is < key.
+	// This is where the new node will be added after them at each level as per its height
+	var update [MaxLevel]*Node[K]
+
+	x := sl.head
+	for i := sl.level - 1; i >= 0; i-- {
+		for x.levels[i].next != nil && sl.cmp(x.levels[i].next.key, key) < 0 {
+			x = x.levels[i].next
+		}
+		update[i] = x
+	}
+
+	// if key already exists, don't insert it again
+	if nx := update[0].levels[0].next; nx != nil && sl.cmp(nx.key, key) == 0 {
+		return false
+	}
+
+	lvl := sl.randomLevel()
+	if lvl > sl.level {
+		for i := sl.level; i < lvl; i++ {
+			update[i] = sl.head
+		}
+		sl.level = lvl
+	}
+
+	// Create the node and add it into each levels
+	n := &Node[K]{key: key, levels: make([]level[K], lvl)}
+	for i := 0; i < lvl; i++ {
+		n.levels[i].next = update[i].levels[i].next
+		update[i].levels[i].next = n
+	}
+
+	// Update the level-0 backward pointer and the tail.
+	if update[0] != sl.head {
+		n.prev = update[0]
+	}
+
+	if n.levels[0].next != nil {
+		n.levels[0].next.prev = n
+	} else {
+		sl.tail = n
+	}
+
+	sl.length++
+	return true
+}
+
+func (sl *SkipList[K]) Delete(key K) bool {
+	// update[i] = the last node at level i whose key is < key.
+	// These are the nodes whose next pointers may need to change.
+	var update [MaxLevel]*Node[K]
+
+	x := sl.head
+	for i := sl.level - 1; i >= 0; i-- {
+		for x.levels[i].next != nil && sl.cmp(x.levels[i].next.key, key) < 0 {
+			x = x.levels[i].next
+		}
+		update[i] = x
+	}
+
+	// Return false if the key is not found.
+	n := update[0].levels[0].next
+	if n == nil || sl.cmp(n.key, key) != 0 {
+		return false
+	}
+
+	// Unlink n at every level where it appears.
+	for i := 0; i < sl.level; i++ {
+		if update[i].levels[i].next == n {
+			update[i].levels[i].next = n.levels[i].next
+		}
+	}
+
+	// Fix the level-0 backward pointer and the tail.
+	if n.levels[0].next != nil {
+		n.levels[0].next.prev = n.prev
+	} else {
+		sl.tail = n.prev
+	}
+
+	// Shrink the list's height if the top levels are now empty.
+	for sl.level > 1 && sl.head.levels[sl.level-1].next == nil {
+		sl.level--
+	}
+
+	sl.length--
+	return true
+}
+
+func (n *Node[K]) Next() *Node[K] {
+	return n.levels[0].next
+}
+
+func (n *Node[K]) Prev() *Node[K] {
+	return n.prev
+}
+
+func (sl *SkipList[K]) Front() *Node[K] {
+	return sl.head.levels[0].next
+}
+
+func (sl *SkipList[K]) Back() *Node[K] {
+	return sl.tail
+}
+
+// Return iterable keys in ascending order.
+func (sl *SkipList[K]) All() iter.Seq[K] {
+	return func(yield func(K) bool) {
+		for n := sl.Front(); n != nil; n = n.Next() {
+			if !yield(n.key) {
+				return
+			}
+		}
+	}
+}
+
+// Return iterable keys in descending order.
+func (sl *SkipList[K]) Backward() iter.Seq[K] {
+	return func(yield func(K) bool) {
+		for n := sl.Back(); n != nil; n = n.Prev() {
+			if !yield(n.key) {
+				return
+			}
+		}
+	}
+}
+
+// Return iterable keys in ascending order starting from the first key >= start.
+func (sl *SkipList[K]) AllFrom(start K) iter.Seq[K] {
+	return func(yield func(K) bool) {
+		for n := sl.Seek(start); n != nil; n = n.Next() {
+			if !yield(n.key) {
+				return
+			}
+		}
+	}
 }
