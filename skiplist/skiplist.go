@@ -89,13 +89,21 @@ func (sl *SkipList[K]) Find(key K) *Node[K] {
 }
 
 func (sl *SkipList[K]) Insert(key K) bool {
-	// update[i] = the last node at level i whose key is < key.
+	// update[i] = the last node at level i whose key is < key
+	// rank[i] = number of nodes passed at level i before reaching update[i]
 	// This is where the new node will be added after them at each level as per its height
-	var update [MaxLevel]*Node[K]
+	update := make([]*Node[K], MaxLevel)
+	rank := make([]int, MaxLevel)
 
 	x := sl.head
 	for i := sl.level - 1; i >= 0; i-- {
+		// Carry forward the rank from the previous level
+		if i < sl.level-1 {
+			rank[i] = rank[i+1]
+		}
+
 		for x.levels[i].next != nil && sl.cmp(x.levels[i].next.key, key) < 0 {
+			rank[i] += x.levels[i].span
 			x = x.levels[i].next
 		}
 		update[i] = x
@@ -109,16 +117,31 @@ func (sl *SkipList[K]) Insert(key K) bool {
 	lvl := sl.randomLevel()
 	if lvl > sl.level {
 		for i := sl.level; i < lvl; i++ {
+			rank[i] = 0
 			update[i] = sl.head
+			update[i].levels[i].span = sl.length
 		}
 		sl.level = lvl
 	}
 
 	// Create the node and add it into each levels
-	n := &Node[K]{key: key, levels: make([]level[K], lvl)}
+	n := &Node[K]{
+		key:    key,
+		levels: make([]level[K], lvl),
+	}
+
 	for i := 0; i < lvl; i++ {
 		n.levels[i].next = update[i].levels[i].next
 		update[i].levels[i].next = n
+
+		distance := rank[0] - rank[i]
+		n.levels[i].span = update[i].levels[i].span - distance
+		update[i].levels[i].span = distance + 1
+	}
+
+	// levels above the new node level should have their span incremented by 1 since the new node is being added
+	for i := lvl; i < sl.level; i++ {
+		update[i].levels[i].span++
 	}
 
 	// Update the level-0 backward pointer and the tail.
@@ -139,13 +162,14 @@ func (sl *SkipList[K]) Insert(key K) bool {
 func (sl *SkipList[K]) Delete(key K) bool {
 	// update[i] = the last node at level i whose key is < key.
 	// These are the nodes whose next pointers may need to change.
-	var update [MaxLevel]*Node[K]
+	update := make([]*Node[K], MaxLevel)
 
 	x := sl.head
 	for i := sl.level - 1; i >= 0; i-- {
 		for x.levels[i].next != nil && sl.cmp(x.levels[i].next.key, key) < 0 {
 			x = x.levels[i].next
 		}
+
 		update[i] = x
 	}
 
@@ -158,7 +182,10 @@ func (sl *SkipList[K]) Delete(key K) bool {
 	// Unlink n at every level where it appears.
 	for i := 0; i < sl.level; i++ {
 		if update[i].levels[i].next == n {
+			update[i].levels[i].span += n.levels[i].span - 1
 			update[i].levels[i].next = n.levels[i].next
+		} else {
+			update[i].levels[i].span--
 		}
 	}
 
