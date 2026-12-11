@@ -253,3 +253,48 @@ func (sl *SkipList[K]) AllFrom(start K) iter.Seq[K] {
 		}
 	}
 }
+
+// Rank returns the 0-based position of key in sorted order.
+// ok is false if key is not in the list.
+func (sl *SkipList[K]) Rank(key K) (rank int, ok bool) {
+	x, traversed := sl.head, 0
+
+	for i := sl.level - 1; i >= 0; i-- {
+		// Move right till the next key is <= key
+		for x.levels[i].next != nil && sl.cmp(x.levels[i].next.key, key) <= 0 {
+			traversed += x.levels[i].span
+			x = x.levels[i].next
+		}
+
+		// x is the last node <= key on this level. If it is the key, we're done.
+		if x != sl.head && sl.cmp(x.key, key) == 0 {
+			return traversed - 1, true
+		}
+	}
+
+	return 0, false
+}
+
+// GetByRank returns the node at 0-based position rank,
+// or nil if rank is out of range.
+func (sl *SkipList[K]) GetByRank(rank int) *Node[K] {
+	if rank < 0 || rank >= sl.length {
+		return nil
+	}
+
+	target := rank + 1 // 1-based, so it lines up with spans
+	x, traversed := sl.head, 0
+
+	for i := sl.level - 1; i >= 0; i-- {
+		for x.levels[i].next != nil && traversed+x.levels[i].span <= target {
+			traversed += x.levels[i].span
+			x = x.levels[i].next
+		}
+
+		if traversed == target {
+			return x
+		}
+	}
+
+	return nil
+}
